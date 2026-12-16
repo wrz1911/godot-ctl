@@ -30,7 +30,27 @@ function alive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false
   try {
     process.kill(pid, 0)
-    return true
+  } catch {
+    return false
+  }
+  // A zombie is not usefully "alive": it has already closed its bridge port.
+  try {
+    const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8')
+    const close = stat.lastIndexOf(')')
+    if (close >= 0) {
+      const state = stat.slice(close + 2).split(/\s+/)[0]
+      if (state === 'Z' || state === 'X') return false
+    }
+  } catch {
+    /* /proc unavailable; trust kill(0) */
+  }
+  return true
+}
+
+function procHasEnv(pid, key, value) {
+  try {
+    const raw = fs.readFileSync(`/proc/${pid}/environ`, 'utf8')
+    return raw.split('\0').includes(`${key}=${value}`)
   } catch {
     return false
   }
@@ -47,6 +67,7 @@ function adoptEntry(prev, info, projectAbs, managed) {
     engine: info.engine,
     scene: managed ? prev?.scene ?? null : null,
     debug: managed ? !!prev?.debug : false,
+    headless: managed ? !!prev?.headless : null,
     godotPath: managed ? prev?.godotPath ?? null : null,
     logPath: managed ? prev?.logPath ?? null : null,
     startedAt: managed ? prev?.startedAt ?? new Date().toISOString() : new Date().toISOString(),
@@ -65,6 +86,7 @@ function adoptResult(projectAbs, entry, extra = {}) {
     external: !!entry.external,
     reused: true,
     adopted: !!entry.external,
+    ...(entry.headless === true || entry.headless === false ? { headless: entry.headless } : {}),
     ...(entry.scene ? { scene: entry.scene } : {}),
     ...(entry.logPath ? { logPath: entry.logPath } : {}),
     ...extra,
@@ -83,7 +105,7 @@ function publicEntry(entry) {
  * managed Godot process on a free port. Requires "all Blender/Godot" untouched
  * except the autoload file in the target project.
  */
-export async function runProject({ project, godot: godotOpt, port: portOpt, timeoutMs = 30000, scene = null, debug = false, noDisplayDetect = false }) {
+export async function runProject({ project, godot: godotOpt, port: portOpt, timeoutMs = 30000, scene = null, debug = false, headless = false, noDisplayDetect = false }) {
   const projectAbs = project
   const godot = resolveGodot(godotOpt)
   const autoload = ensureAutoload(projectAbs)
@@ -141,7 +163,7 @@ export async function runProject({ project, godot: godotOpt, port: portOpt, time
   ensureStateDirs()
   fs.appendFileSync(
     logPath,
-    `\n=== gdctl run ${new Date().toISOString()} | godot=${godot} project=${projectAbs} port=${port}${scene ? ` scene=${scene}` : ''}${debug ? ' debug' : ''} ===\n`,
+    `\n=== gdctl run ${new Date().toISOString()} | godot=${godot} project=${projectAbs} port=${port}${scene ? ` scene=${scene}` : ''}${debug ? ' debug' : ''}${headless ? ' headless' : ''} ===\n`,
   )
   const env = buildEnv(
     {
@@ -152,6 +174,7 @@ export async function runProject({ project, godot: godotOpt, port: portOpt, time
     { detectDisplay: !noDisplayDetect },
   )
   const args = []
+  if (headless) args.push('--headless')
   if (debug) args.push('-d')
   args.push('--path', projectAbs)
   if (scene) args.push(scene)
@@ -211,7 +234,7 @@ export async function runProject({ project, godot: godotOpt, port: portOpt, time
     throw new CtlError(
       'GODOT_START_FAILED',
       `Godot did not expose the bridge on port ${port} within ${timeoutMs} ms`,
-      'Check the log tail below. Ensure a display is available (Wayland/X11) and the project opens. `gdctl headless --project <dir> -- --quit-after 2` can test the project without a bridge.',
+      'Check the log tail below. Ensure a display is available (Wayland/X11) or use `gdctl run --headless --project <dir>` for a windowless bridge. `gdctl headless --project <dir> -- --quit-after 2` can test the project without a bridge.',
       {
         project: projectAbs,
         port,
@@ -240,6 +263,7 @@ export async function runProject({ project, godot: godotOpt, port: portOpt, time
     engine: verified.engine,
     scene: scene || null,
     debug: !!debug,
+    headless: !!headless,
     godotPath: godot,
     logPath,
     startedAt: new Date().toISOString(),
@@ -256,6 +280,7 @@ export async function runProject({ project, godot: godotOpt, port: portOpt, time
     external: false,
     reused: false,
     adopted: false,
+    headless: !!headless,
     ...(scene ? { scene } : {}),
     logPath,
     godotPath: godot,
@@ -304,20 +329,6 @@ export async function stopProject(projectAbs, { timeoutMs = 4000 } = {}) {
   if (!entry) {
     return { ok: true, project: projectAbs, stopped: false, note: 'no tracked instance for this project' }
   }
-  const pr = await probe(entry.port, 1500)
-  if (pr.state === 'none') {
-    delete state.instances[projectAbs]
-    saveState(state)
-    return { ok: true, project: projectAbs, stopped: false, stale: true, note: 'instance was already gone; removed stale state' }
-  }
-  if (pr.state !== 'identified' || pr.info.token !== entry.token || Number(pr.info.pid) !== Number(entry.pid)) {
-    throw new CtlError(
-      'OWNERSHIP_MISMATCH',
-      `The instance on port ${entry.port} is not the one gdctl started`,
-      'Refusing to kill it. Run `gdctl status --project <dir>`; if the state is stale, start a new instance with `gdctl run`.',
-      { project: projectAbs, port: entry.port, expected_pid: entry.pid, found: pr.state === 'identified' ? pr.info : pr },
-    )
-  }
   if (!entry.managed || entry.external) {
     throw new CtlError(
       'EXTERNAL_INSTANCE',
@@ -326,12 +337,38 @@ export async function stopProject(projectAbs, { timeoutMs = 4000 } = {}) {
       { project: projectAbs, port: entry.port, pid: entry.pid },
     )
   }
+  const pr = await probe(entry.port, 1500)
+  let bridgeUp = false
+  if (pr.state === 'identified') {
+    if (pr.info.token !== entry.token || Number(pr.info.pid) !== Number(entry.pid)) {
+      throw new CtlError(
+        'OWNERSHIP_MISMATCH',
+        `The instance on port ${entry.port} is not the one gdctl started`,
+        'Refusing to kill it. Run `gdctl status --project <dir>`; if the state is stale, start a new instance with `gdctl run`.',
+        { project: projectAbs, port: entry.port, expected_pid: entry.pid, found: pr.info },
+      )
+    }
+    bridgeUp = true
+  } else if (!alive(entry.pid)) {
+    delete state.instances[projectAbs]
+    saveState(state)
+    return { ok: true, project: projectAbs, stopped: false, stale: true, note: 'instance was already gone; removed stale state' }
+  } else if (!procHasEnv(entry.pid, 'GODOT_BRIDGE_TOKEN', entry.token)) {
+    throw new CtlError(
+      'OWNERSHIP_UNVERIFIED',
+      `Bridge on port ${entry.port} is not answering and pid ${entry.pid} does not carry this instance's token`,
+      'Refusing to kill it. Verify with `gdctl status` or inspect the process manually.',
+      { project: projectAbs, port: entry.port, pid: entry.pid, probe: pr },
+    )
+  }
 
   // Graceful quit first.
-  try {
-    await request(entry.port, 'eval', { code: 'get_tree().quit()' }, 3000)
-  } catch {
-    /* the server may close without replying */
+  if (bridgeUp) {
+    try {
+      await request(entry.port, 'eval', { code: 'get_tree().quit()' }, 3000)
+    } catch {
+      /* the server may close without replying */
+    }
   }
   const deadline = Date.now() + timeoutMs
   let gone = false
@@ -340,12 +377,7 @@ export async function stopProject(projectAbs, { timeoutMs = 4000 } = {}) {
       gone = true
       break
     }
-    const p = await probe(entry.port, 600)
-    if (p.state === 'none') {
-      gone = true
-      break
-    }
-    await sleep(200)
+    await sleep(150)
   }
   if (!gone) {
     killTree(entry.pid, 'SIGTERM')

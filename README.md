@@ -3,6 +3,8 @@
 `gdctl` 是一个**给 agent / 脚本用的 Linux 命令行工具**，用来启动、探测并实时操控一个运行中的 Godot 4 项目：发命令、执行 GDScript、截图、做 headless 场景/脚本操作、看日志、安全地停止进程。
 
 > 需求定义见 [REQUIREMENTS.md](REQUIREMENTS.md)：这个工具的主要使用者、设计者和维护者都是 Agent 本身；不追求人类 CLI 易用性，功能按实际需要由 Agent 自行发现、实现和迭代。
+>
+> 上游能力的合并/舍弃/替代记录见 [docs/UPSTREAM-COMPARISON.md](docs/UPSTREAM-COMPARISON.md)。
 
 它是 [Smalldy/godot-bridge](https://github.com/Smalldy/godot-bridge) 的 fork（MIT），但去掉了 DSH 插件、浏览器界面、系统提示注入、任务中心和 Windows 适配，重新写成了非交互、JSON 输出、可被 shell 单次调用的独立 CLI。Godot 侧的游戏内 TCP 服务器仍使用上游/`godot-mcp` 的 GDScript（见 [NOTICE.md](NOTICE.md)）。
 
@@ -19,9 +21,9 @@
 
 - Node `v26.15.0`（package 要求 `>=20`）
 - Godot `/usr/bin/godot` `4.8.stable.arch_linux.6b1d9928d`
-- `node tests/smoke.mjs` → **7/7 steps passed**：
-  help/commands/version、autoload 安装、GDScript 检查（有效 + 语法错误）、`op read_scene`、headless 运行、GUI 启动 + `status` + `cmd get_scene_tree` + `eval` + stdin eval + `screenshot` + 归属校验 + 默认项目、`stop` 清理。
-- 额外手工验证：并行两个项目（9090 被占时自动 9091）；手动启动的“编辑器式”外部实例会被接管（`managed:false`），`gdctl stop` 拒绝杀它；`eval` 能修改场景节点并用 `get_tree().quit()` 优雅退出外部实例。
+- `node tests/smoke.mjs` → **8/8 steps passed**：
+  help/commands/version、autoload 安装、GDScript 检查（有效 + 语法错误）、`op read_scene`、headless 运行、GUI 启动 + `status` + `cmd get_scene_tree` + `eval` + stdin eval + `screenshot` + 归属校验 + 默认项目、`stop` 清理、**无窗口托管实例（`run --headless`）+ eval/cmd + 截图拒绝**。
+- 额外手工验证：并行两个项目（9090 被占时自动 9091）；手动启动的“编辑器式”外部实例会被接管（`managed:false`），`gdctl stop` 拒绝杀它；`eval` 能修改场景节点并用 `get_tree().quit()` 优雅退出外部实例；`run --headless` 下 `DisplayServer.get_name()` 返回 `headless`，`cmd`/`eval` 正常，`screenshot` 明确报错。
 
 安装到 PATH（本机已执行）：
 
@@ -72,19 +74,34 @@ gdctl commands          # 机器可读的命令目录
 gdctl help run
 ```
 
+### 无窗口托管模式
+
+`run --headless` 启动的实例不创建窗口，但桥接、`cmd`、`eval` 都可用（静态 `op` 本来就不依赖它），适合纯逻辑/数据驱动的控制循环：
+
+```bash
+gdctl run --headless --project . --pretty
+gdctl eval --project . --code 'return DisplayServer.get_name()'   # "headless"
+gdctl cmd get_scene_tree --project .
+gdctl stop --project .
+```
+
+- 和 `gdctl headless` 的区别：后者是一次性批量运行，返回 stdout/stderr 后就结束；`run --headless` 是**长驻托管实例**，可以持续接命令。
+- 没有渲染视口，`screenshot` 会返回 `HEADLESS_NO_SCREENSHOT`；外部启动、状态无法判定模式的实例会返回 `SCREENSHOT_FAILED` 并带解释。
+- 如果项目已有同项目实例在跑，`run` 仍会接管它；`--headless` 只是启动期望。接管到的实例不是 headless（或模式未知）时，输出会带 note 提醒。
+
 ### 命令速查
 
 | 命令 | 作用 |
 |---|---|
-| `run` | 启动项目；若已有同项目实例则接管/reuse，否则启动托管进程并等待桥接端口 |
+| `run` | 启动项目；若已有同项目实例则接管/reuse，否则启动托管进程并等待桥接端口；`--headless` 无窗口运行 |
 | `status` | 显示状态文件里的实例 + 实时 `get_instance_info` 探测；不输出 token |
-| `stop` | 优雅 `eval get_tree().quit()` 后等待退出，必要时 POSIX 进程组 SIGTERM/SIGKILL；拒绝外部实例 |
+| `stop` | 优雅 `eval get_tree().quit()` 后等待 PID 真正消失，必要时 POSIX 进程组 SIGTERM/SIGKILL；桥不响应时用 `/proc/<pid>/environ` 的 token 校验归属；拒绝外部实例 |
 | `cmd <command>` | 直连 TCP，发送原始桥命令并输出原始 JSON 响应 |
 | `eval` | 在运行中游戏里执行 GDScript（代码被包装成函数，需用 `return`） |
 | `screenshot` | 截取运行中游戏的视口，写成 PNG 文件（默认在 state 目录的 `shots/`） |
 | `op <operation>` | 无头静态操作：`read_scene`、`modify_node`、`create_scene` 等（上游 `godot_operations.gd`） |
 | `check <script.gd>` | 无头编译检查 GDScript，返回 file:line 错误 |
-| `headless` | 无头运行项目；`--` 后的参数直通 Godot |
+| `headless` | 一次性无头运行项目/脚本，返回 stdout/stderr 后退出；`--` 后的参数直通 Godot |
 | `install` | 只安装/更新项目里的桥接 autoload，不启动 |
 | `logs` | 查看托管实例日志尾部 |
 | `instances` | 列出状态文件中的所有实例、默认项目、状态文件位置 |
@@ -150,7 +167,7 @@ gdctl help run
 - Godot 4.8 在 GDScript 编译失败时**进程退出码仍是 0**。`gdctl check` 不靠退出码，而是解析 `SCRIPT ERROR:` 行和 `(res://file:line)` 位置；无效脚本能正确得到 `{"valid":false,"errorCount":1,"errors":[{"file":"res://bad.gd","line":2,...}]}`。
 - 运行中的 GUI 实例会占住 9090；`gdctl` 的 GUI 启动会自动补 `XDG_RUNTIME_DIR`、`WAYLAND_DISPLAY`（从 `/run/user/<uid>/wayland-*` 发现）、`DBUS_SESSION_BUS_ADDRESS`、必要时 `DISPLAY=:0`。DSH 后端当前这些变量为空，但窗口仍能正常起来（已实测）。
 - 截图尺寸跟随窗口物理像素/缩放（480 逻辑视口在 HiDPI 下得到 720×720）。改 `project.godot` 的 stretch 设置可让画面铺满窗口。
-- 需要窗口的只有 `run`（桥接/截图/eval 都依赖运行中的游戏）；`check`/`op`/`headless` 不需要显示。
+- 需要窗口的只有默认的 `run`（GUI 模式）；`run --headless` 提供无窗口托管实例，`cmd`/`eval` 可用但 `screenshot` 返回 `HEADLESS_NO_SCREENSHOT`；`check`/`op`/`headless` 不需要显示。`DisplayServer.get_name()` 在托管 headless 实例中返回 `headless`（已实测）。
 - `eval` 的代码被包进临时 GDScript 的函数里，所以顶层要用 `return`；`--debug` 启动时（`-d`）桥会禁用 eval，这是上游的 debugger 保护。
 - 项目路径比较前会做 realpath 规范化；Godot 上报的 `project_abs` 带尾斜杠，已兼容。
 - 在 DSH 的受限制 shell 沙箱里由 shell 直接起 Godot 可能因 `user://` 写入被拒而崩溃（上游 issue）；本 CLI 自己用 Node spawn 起 Godot，当前会话是 danger-full-access。若换到沙箱 profile，请给 Godot/本 CLI 足够的写权限。

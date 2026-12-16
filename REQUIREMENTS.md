@@ -24,9 +24,11 @@
 - **完整控制面**：原始桥命令透传、`eval`、`op`（无头静态操作）、`check`（GDScript 编译检查）、`headless` 运行、`screenshot`、`logs`、`stop`。
 - **安全不变量**：
   - 只停止自己启动且 token/PID 匹配的实例；外部启动的实例明确拒绝停止。
+  - `stop` 不能把“桥端口关闭”当作进程已退出：必须等待 PID 真正消失；桥不响应时用 `/proc/<pid>/environ` 的 token 验证归属。
   - 只绑定 `127.0.0.1`；不把 token 打印到常规输出。
   - `run` 只写目标项目的 `autoload/mcp_interaction_server.gd` 和 `project.godot` 的 `[autoload]` 行。显式 `op` 写操作按操作本身修改项目。
 - **无头优先**：不需要画面的操作不依赖显示器；一次性 headless 运行不抢占 GUI 实例的端口。
+- **无窗口托管实例**：`run --headless` 提供可长驻、可通过 `cmd`/`eval` 控制的无窗口实例；截图不可用，必须返回明确错误（`HEADLESS_NO_SCREENSHOT`）而不是含糊失败。
 - **错误可恢复**：失败时返回日志路径/尾部、stdout/stderr、端口和 PID 等足够继续排查的信息。
 
 ## 4. 演化与验收
@@ -40,6 +42,7 @@
 - 测试必须使用临时项目副本 + 独立 `XDG_STATE_HOME`，结束后停止托管实例并清理。
 - 以本机环境（Arch Linux / KDE Wayland、当前 Godot/Node 工具链）为准；不为未验证的平台增加兼容分支。
 - 功能取舍、迭代方案由 Agent 自主决定并直接执行，出问题由 Agent 自己修。
+- 上游能力的合并/舍弃/替代决定记录在 `docs/UPSTREAM-COMPARISON.md`；暂缓项只有在真实重复需求出现时才移植，不预先实现。
 
 ## 5. 明确非目标
 
@@ -54,4 +57,5 @@
 - CLI 源码：`src/*.mjs`，入口 `bin/gdctl.mjs`。
 - Godot 侧（上游 MIT 文件）：`godot/mcp_interaction_server.gd`、`godot/godot_operations.gd`、`godot/validate_script.gd`。
 - 状态/日志/截图：`$XDG_STATE_HOME/gdctl/`（默认 `~/.local/state/gdctl/`）。
+- 上游能力取舍记录：`docs/UPSTREAM-COMPARISON.md`。
 - 上游来源与许可：[NOTICE.md](NOTICE.md)、[LICENSE](LICENSE)；使用说明：[README.md](README.md)；项目记忆：[AGENTS.md](AGENTS.md)。

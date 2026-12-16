@@ -13,7 +13,7 @@ const VERSION = JSON.parse(fs.readFileSync(new URL('../package.json', import.met
 let PRETTY = false
 
 const COMMANDS = [
-  { name: 'run', summary: 'Start/adopt a Godot project instance with the bridge autoload.', usage: 'gdctl run --project <dir> [--port 9090] [--scene <res://...>] [--timeout 30000] [--debug] [--godot <path>]' },
+  { name: 'run', summary: 'Start/adopt a Godot project instance with the bridge autoload; --headless keeps cmd/eval alive without a window.', usage: 'gdctl run --project <dir> [--headless] [--port 9090] [--scene <res://...>] [--timeout 30000] [--debug] [--godot <path>]' },
   { name: 'status', summary: 'Show tracked state + live probe for the project instance.', usage: 'gdctl status --project <dir> [--port <n>]' },
   { name: 'stop', summary: 'Stop the gdctl-managed instance (refuses external instances).', usage: 'gdctl stop --project <dir> [--timeout 4000]' },
   { name: 'cmd', summary: 'Send one raw bridge command and print the raw JSON response.', usage: 'gdctl cmd <command> [--params <json> | --params-file <path|->] [--project <dir> | --port <n>] [--timeout 20000]' },
@@ -21,7 +21,7 @@ const COMMANDS = [
   { name: 'screenshot', summary: 'Capture the running game viewport as a PNG file.', usage: 'gdctl screenshot [--out <file.png>] [--project <dir> | --port <n>] [--timeout 30000]' },
   { name: 'op', summary: 'Run a headless static Godot operation (read_scene, modify_node, ...).', usage: 'gdctl op <operation> [--params <json> | --params-file <path|->] [--project <dir>] [--timeout 60000]' },
   { name: 'check', summary: 'Compile-check one GDScript file headlessly.', usage: 'gdctl check <res://path.gd | relative.gd> [--project <dir>] [--timeout 60000]' },
-  { name: 'headless', summary: 'Run the project headlessly; extra args after -- go straight to Godot.', usage: 'gdctl headless [--project <dir>] [--quit-after <frames>] [--script <script>] [--timeout 60000] [-- <godot args...>]' },
+  { name: 'headless', summary: 'One-shot headless batch run (stdout/stderr then exits); -- args go straight to Godot.', usage: 'gdctl headless [--project <dir>] [--quit-after <frames>] [--script <script>] [--timeout 60000] [-- <godot args...>]' },
   { name: 'install', summary: 'Only install/update the bridge autoload and register it in project.godot.', usage: 'gdctl install [--project <dir>]' },
   { name: 'use', summary: 'Set the default project for subsequent commands.', usage: 'gdctl use <dir>' },
   { name: 'logs', summary: 'Show the tail of the managed instance log.', usage: 'gdctl logs [--project <dir>] [--tail 100]' },
@@ -105,6 +105,11 @@ function targetPortForCommand(flags) {
   return entry.port
 }
 
+function trackedInstanceByPort(port) {
+  const state = loadState()
+  return Object.values(state.instances).find((entry) => entry.port === port) || null
+}
+
 function showHelp(target) {
   const cmd = target && COMMANDS.find((c) => c.name === target)
   if (cmd) {
@@ -185,8 +190,13 @@ export async function runCli(argv) {
           timeoutMs: getTimeout(flags, 30000),
           scene: optValue(flags, 'scene') || null,
           debug: !!flags.debug,
+          headless: !!flags.headless,
           noDisplayDetect: !!flags.no_display_detect,
         })
+        if (flags.headless && result && result.ok && result.headless !== true) {
+          const note = 'existing instance was adopted but is not known to be headless; stop it and run with --headless again to launch a headless instance'
+          result.note = result.note ? `${result.note}; ${note}` : note
+        }
         emit(result)
         return
       }
@@ -246,9 +256,23 @@ export async function runCli(argv) {
 
       case 'screenshot': {
         const port = targetPortForCommand(flags)
+        const tracked = trackedInstanceByPort(port)
+        if (tracked && tracked.headless === true) {
+          throw new CtlError(
+            'HEADLESS_NO_SCREENSHOT',
+            'This managed instance runs headless, so it has no rendered viewport to capture.',
+            'Stop it and start again without --headless to capture screenshots; headless instances support cmd/eval/op.',
+            { project: tracked.project, port, pid: tracked.pid },
+          )
+        }
         const resp = await request(port, 'screenshot', {}, getTimeout(flags, 30000))
         if (!resp || resp.error || !resp.success || !resp.data) {
-          throw new CtlError('SCREENSHOT_FAILED', (resp && resp.error) || 'screenshot returned no data', undefined, { response: resp })
+          throw new CtlError(
+            'SCREENSHOT_FAILED',
+            (resp && resp.error) || 'screenshot returned no data',
+            'Screenshots need a rendered window; a headless instance (`gdctl run --headless`) cannot produce one. Restart with `gdctl run` for a visible viewport.',
+            { response: resp },
+          )
         }
         const out = optValue(flags, 'out') || shotPath()
         const outAbs = path.resolve(out)

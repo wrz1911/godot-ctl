@@ -8,6 +8,7 @@ const BOOLEAN = new Set([
   'version',
   'debug',
   'force',
+  'headless',
   'raw',
   'no_display_detect',
 ])

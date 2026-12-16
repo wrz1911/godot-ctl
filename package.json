@@ -1,6 +1,6 @@
 {
   "name": "godot-ctl",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Agent-friendly Linux CLI for driving a running Godot 4 game through an in-game TCP bridge. Fork of Smalldy/godot-bridge.",
   "type": "module",
   "bin": {

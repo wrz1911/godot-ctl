@@ -18,6 +18,24 @@ fs.cpSync(path.join(root, 'tests', 'fixture_project'), project, { recursive: tru
 const env = { ...process.env, XDG_STATE_HOME: stateHome }
 let started = false
 let passed = 0
+let guiPid = null
+let headlessPid = null
+
+function processAlive(pid) {
+  if (!pid) return false
+  try {
+    process.kill(pid, 0)
+  } catch {
+    return false
+  }
+  try {
+    const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8')
+    const state = stat.slice(stat.lastIndexOf(')') + 2).split(/\s+/)[0]
+    return state !== 'Z' && state !== 'X'
+  } catch {
+    return true
+  }
+}
 
 function invoke(args, opts = {}) {
   const proc = spawnSync(process.execPath, [bin, ...args], {
@@ -108,6 +126,7 @@ try {
     assert.equal(run.external, false)
     assert.ok(Number.isInteger(run.port))
     started = true
+    guiPid = run.pid
 
     const status = invoke(['status', '--project', project]).json
     assert.equal(status.live.state, 'identified')
@@ -136,6 +155,10 @@ try {
     assert.equal(again.reused, true)
     assert.equal(again.pid, run.pid)
 
+    const headlessAttempt = invoke(['run', '--headless', '--project', project]).json
+    assert.equal(headlessAttempt.headless, false)
+    assert.match(headlessAttempt.note || '', /not known to be headless/)
+
     invoke(['use', project]).json
     const defaulted = invoke(['eval', '--code', 'return "default-project"']).json
     assert.equal(defaulted.result, 'default-project')
@@ -146,8 +169,43 @@ try {
     assert.equal(stopped.ok, true)
     assert.equal(stopped.stopped, true)
     started = false
+    assert.equal(processAlive(guiPid), false, 'managed GUI process must be gone after stop')
     const instances = invoke(['instances']).json
     assert.ok(!instances.instances.some((i) => i.project === project))
+  })
+
+  await step('managed headless instance: cmd/eval work, screenshot has a clear error', async () => {
+    const run = invoke(['run', '--headless', '--project', project]).json
+    assert.equal(run.ok, true)
+    assert.equal(run.managed, true)
+    assert.equal(run.headless, true)
+    started = true
+    headlessPid = run.pid
+
+    const status = invoke(['status', '--project', project]).json
+    assert.equal(status.instance.headless, true)
+    assert.equal(status.live.state, 'identified')
+
+    const display = invoke(['eval', '--project', project, '--code', 'return DisplayServer.get_name()']).json
+    assert.equal(display.ok, true)
+    assert.equal(display.result, 'headless')
+
+    const tree = invoke(['cmd', 'get_scene_tree', '--project', project]).json
+    assert.equal(tree.success, true)
+
+    const reused = invoke(['run', '--headless', '--project', project]).json
+    assert.equal(reused.reused, true)
+    assert.equal(reused.headless, true)
+
+    const shot = invoke(['screenshot', '--project', project, '--out', path.join(tmpRoot, 'hl.png')], { allowFailure: true })
+    assert.equal(shot.json.ok, false)
+    assert.equal(shot.json.error.code, 'HEADLESS_NO_SCREENSHOT')
+
+    const stopped = invoke(['stop', '--project', project]).json
+    assert.equal(stopped.ok, true)
+    assert.equal(stopped.stopped, true)
+    started = false
+    assert.equal(processAlive(headlessPid), false, 'managed headless process must be gone after stop')
   })
 
   console.log(`\n${passed} smoke steps passed`)

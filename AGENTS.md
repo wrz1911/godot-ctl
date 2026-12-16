@@ -11,7 +11,7 @@
 ## 已验证事实（2026-12-16，本机 Arch/KDE Wayland）
 
 - Node v26.15.0；`/usr/bin/godot` = Godot 4.8.stable.arch_linux.6b1d9928d。
-- `node tests/smoke.mjs`：7/7 steps 通过（含一次 GUI 启动）。
+- `node tests/smoke.mjs`：8/8 steps 通过（含一次 GUI 启动 + 一次无窗口托管实例）。
 - DSH 后端环境里没有 `WAYLAND_DISPLAY`/`DISPLAY`/`XDG_RUNTIME_DIR`；`/run/user/1000` 下有 `wayland-1` 和 `bus`。`src/godot.mjs:buildEnv()` 自动补齐后 GUI 正常启动。
 - 上游 TCP 协议：一行 JSON `{"command":..., "params":..., "id":1}` → 一行 JSON 响应。源码事实，已实测。
 - `get_instance_info` 返回 `{success,pid,port,token,project_abs,engine}`；`project_abs` 带尾斜杠，比较用 realpath。
@@ -24,6 +24,8 @@
 - HiDPI：480 逻辑视口测到 720×720 的截图；这是 Godot/窗口缩放，不是 bug。
 - GUI 启动成功 ≈ 1.3 s（fixture 很小）；`stop` 用 `eval get_tree().quit()` 优雅退出 + POSIX 进程组兜底。
 - 并行项目：9090 被占时自动用 9091；外部实例（手动 `godot --path` 模拟编辑器 F5）会被接管为 `managed:false/external:true`，`stop` 拒绝杀它。
+- `run --headless`（v0.2.0 新增）：托管无窗口实例，`DisplayServer.get_name()` 返回 `headless`，`cmd`/`eval` 正常；`screenshot` 由 CLI 预检返回 `HEADLESS_NO_SCREENSHOT`。已有同项目实例会被接管，`--headless` 只是启动期望；非 headless 接管时 run 输出带 note。截图在 headless 下无法出图，这不是 bug。
+- stop 可靠性（2026-12-16 修复）：曾出现“端口已关但 GUI 进程仍存活，stop 误判已退出”的 bug（smoke 测试后残留 pid 95110）。现在 stop 以 `/proc/<pid>/stat` 非 Z 判断存活、等待 PID 消失；桥不可达时用 `/proc/<pid>/environ` 的 GODOT_BRIDGE_TOKEN 校验归属，成功才允许终止。smoke 在 stop 后直接断言进程已消失。
 
 ## 代码结构
 
@@ -41,6 +43,8 @@
 
 - 不要修改 `godot/` 下 GDScript 的协议名/环境变量名，除非同步改 CLI 与测试；否则不兼容上游 autoload 的存量实例。
 - 任何 `run` 逻辑必须保留：同项目接管、外部实例不杀、token+pid 校验、端口自动回退、状态持久化。
+- `run --headless` 也必须走同一套接管/所有权逻辑；`screenshot` 对托管 headless 实例必须返回 `HEADLESS_NO_SCREENSHOT`，不要试图让 headless 实例截图。
+- stop 必须等待 PID 真正消失（端口关闭不算退出）；桥不响应时靠 `/proc` 环境变量 token 校验，不得盲杀不匹配的 PID。
 - 不要在 stdout 混入日志；结构化输出给 stdout，错误 JSON 带 code/message/hint。
 - token 不进入 `status`/`instances` 的用户可见输出（状态文件内部保留）。
 - 测试必须使用临时项目副本 + 独立 `XDG_STATE_HOME`，不得改真实 fixture 或真实状态；结束后必须停止托管实例。
@@ -48,6 +52,7 @@
 
 ## 尚未做 / 可做
 
+- 上游能力取舍记录在 `docs/UPSTREAM-COMPARISON.md`：暂缓项（project setting、autoload/input map/export preset 管理、create script/project、export 快捷命令、debugger guard）等真实重复需求出现再移植；原件是 MIT，保留署名。
 - 还没有把鲸鱼娘 Godot 项目接进来（VRM/GLB 导入是另一件事）。
 - 还没有 `export` 专门子命令（目前用 `gdctl headless -- --export-release ...`）。
 - 还没有 Godot 编辑器自动化的编辑器插件；当前桥只连**运行中的游戏**（编辑器里的实时场景树/选中节点不在范围内）。
