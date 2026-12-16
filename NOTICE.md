@@ -17,12 +17,15 @@ These files are copied unmodified from upstream `plugin/` and retain upstream au
 
 Per the upstream README, those three files originate from
 [godot-mcp](https://github.com/tugcantopaloglu/godot-mcp) (MIT) and are vendored by godot-bridge.
+The full godot-mcp license text is reproduced in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## What changed in this fork
 
 - New standalone, non-interactive CLI (`bin/gdctl.mjs` + `src/`) tuned for Linux / KDE Wayland
   and for agent use via shell: JSON output, file/stdin inputs, state file, PID/port routing,
   POSIX process-group cleanup.
+- A few small helpers were adapted from upstream (MIT), notably the `project.godot`
+  section/key editing used to register the autoload.
 - No DSH dependency: no DSH tool registration, system-prompt injection, browser client,
   update notice, or task center.
 - Autoload installation still writes `autoload/mcp_interaction_server.gd` and the

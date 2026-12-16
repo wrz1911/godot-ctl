@@ -2,6 +2,10 @@
 
 `gdctl` 是一个**给 agent / 脚本用的 Linux 命令行工具**，用来启动、探测并实时操控一个运行中的 Godot 4 项目：发命令、执行 GDScript、截图、做 headless 场景/脚本操作、看日志、安全地停止进程。
 
+**仓库：** <https://github.com/wrz1911/godot-ctl>  
+**状态：** v0.2.0；功能随实际开发进展持续更新。  
+**当前实测平台：** Arch Linux + KDE Wayland（Godot 4.8、Node 26）。其他平台未测试；本 CLI 不支持 Windows/macOS。
+
 > 需求定义见 [REQUIREMENTS.md](REQUIREMENTS.md)：这个工具的主要使用者、设计者和维护者都是 Agent 本身；不追求人类 CLI 易用性，功能按实际需要由 Agent 自行发现、实现和迭代。
 >
 > 上游能力的合并/舍弃/替代记录见 [docs/UPSTREAM-COMPARISON.md](docs/UPSTREAM-COMPARISON.md)。
@@ -10,16 +14,30 @@
 
 它是 [Smalldy/godot-bridge](https://github.com/Smalldy/godot-bridge) 的 fork（MIT），但去掉了 DSH 插件、浏览器界面、系统提示注入、任务中心和 Windows 适配，重新写成了非交互、JSON 输出、可被 shell 单次调用的独立 CLI。Godot 侧的游戏内 TCP 服务器仍使用上游/`godot-mcp` 的 GDScript（见 [NOTICE.md](NOTICE.md)）。
 
+## 目标
+
+- 让 Agent 在 Linux 上把 Godot 4 的重复、繁琐控制流程变成**一次调用接口**：启动/接管、命令、eval、截图、headless、脚本检查、停止。
+- 只做控制层：不改 Godot 引擎，不破坏 Godot 项目原有的跨平台/可移植性。
+- 功能随实际开发进展持续更新；只有反复出现且已经跑通的流程才会沉淀为命令、参数或默认行为。
+- 不追求人类 CLI/UI 体验、不追求 Windows/macOS 兼容；当前只面向 Arch Linux 上的 Agent 使用场景。
+
+## 上游协议与使用了什么
+
+- **保留上游协议**：Godot 侧继续使用上游的三个 GDScript（`mcp_interaction_server.gd`、`godot_operations.gd`、`validate_script.gd`），autoload 名仍为 `McpInteractionServer`，环境变量仍为 `GODOT_BRIDGE_PORT` / `GODOT_BRIDGE_TOKEN` / `GODOT_BRIDGE_DEBUGGER`；TCP 请求/响应格式、默认端口 9090、原始命令名都没有改。
+- **用了什么**：Godot 引擎（本机 4.8）、Node.js 内置模块（CLI 无第三方依赖）、上游 GDScript（MIT；上游注明其来源于 [godot-mcp](https://github.com/tugcantopaloglu/godot-mcp)），以及从上游借鉴/改写的少量逻辑（`project.godot` section 编辑等，见 [NOTICE.md](NOTICE.md)）。
+- **新写的部分**：`bin/gdctl.mjs` 与 `src/*.mjs` 的独立 CLI、状态与所有权管理、Linux 显示环境补齐、无窗口托管实例、进程清理、隔离测试。
+- **许可**：上游 `LICENSE` 原样保留；本 fork 新增代码/文档为 MIT；第三方脚本的完整许可文本在 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)（见 [NOTICE.md](NOTICE.md)）。
+
 ## 边界
 
 - **只做控制层，不改引擎**：不修改 Godot 源码、不加引擎补丁、不改 Godot 自己的跨平台性。
 - **游戏项目仍然是普通、可移植的 Godot 项目**：往项目里写的只有 `autoload/mcp_interaction_server.gd` 和 `project.godot` 的 `[autoload]` 一行；其余全是标准 Godot 文件。
 - **Linux 专属的只有本 CLI**：自动补 Wayland/X11/D-Bus 环境变量、POSIX 进程组管理、`~/.local/bin`、PATH 里的 `godot`。不做 Windows/macOS 兼容层。
-- 没有 DSH 依赖：不需要安装/重启 DSH，不会给会话注入系统提示词。本机需要用 DSH 的 bash 驱动时，直接调用 `gdctl` 即可（本会话是 danger-full-access；若换成限制文件写入的沙箱 shell，Godot 写 `user://` 可能被拦，和上游踩过的坑相同）。
+- 没有 DSH 依赖：不需要安装/重启 DSH，不会给会话注入系统提示词；从任何 shell 直接调用 `gdctl` 即可。若调用环境带有限制文件写入的沙箱，Godot 写 `user://` 可能被拦（上游踩过的坑），需要给 Godot/该 CLI 足够权限。
 
 ## 环境与验证
 
-本机（Arch Linux + KDE Wayland + RX 9070 XT）实测：
+实测环境：**Arch Linux + KDE Wayland**（Godot 4.8、Node 26.15.0）。目前只在 Arch Linux 实测，其他发行版/平台未测试。
 
 - Node `v26.15.0`（package 要求 `>=20`）
 - Godot `/usr/bin/godot` `4.8.stable.arch_linux.6b1d9928d`
@@ -27,13 +45,13 @@
   help/commands/version、autoload 安装、GDScript 检查（有效 + 语法错误）、`op read_scene`、headless 运行、GUI 启动 + `status` + `cmd get_scene_tree` + `eval` + stdin eval + `screenshot` + 归属校验 + 默认项目、`stop` 清理、**无窗口托管实例（`run --headless`）+ eval/cmd + 截图拒绝**。
 - 额外手工验证：并行两个项目（9090 被占时自动 9091）；手动启动的“编辑器式”外部实例会被接管（`managed:false`），`gdctl stop` 拒绝杀它；`eval` 能修改场景节点并用 `get_tree().quit()` 优雅退出外部实例；`run --headless` 下 `DisplayServer.get_name()` 返回 `headless`，`cmd`/`eval` 正常，`screenshot` 明确报错。
 
-安装到 PATH（本机已执行）：
+安装到 PATH（在仓库根目录执行）：
 
 ```bash
-ln -sfn /home/wrz/dsh/godot-ctl/bin/gdctl.mjs ~/.local/bin/gdctl
+ln -sfn "$(pwd)/bin/gdctl.mjs" ~/.local/bin/gdctl
 ```
 
-也可以直接 `node /home/wrz/dsh/godot-ctl/bin/gdctl.mjs ...`。
+也可以直接 `node ./bin/gdctl.mjs ...`。
 
 ## 使用
 
@@ -167,17 +185,17 @@ gdctl stop --project .
 ## 已知事实与本机注意事项
 
 - Godot 4.8 在 GDScript 编译失败时**进程退出码仍是 0**。`gdctl check` 不靠退出码，而是解析 `SCRIPT ERROR:` 行和 `(res://file:line)` 位置；无效脚本能正确得到 `{"valid":false,"errorCount":1,"errors":[{"file":"res://bad.gd","line":2,...}]}`。
-- 运行中的 GUI 实例会占住 9090；`gdctl` 的 GUI 启动会自动补 `XDG_RUNTIME_DIR`、`WAYLAND_DISPLAY`（从 `/run/user/<uid>/wayland-*` 发现）、`DBUS_SESSION_BUS_ADDRESS`、必要时 `DISPLAY=:0`。DSH 后端当前这些变量为空，但窗口仍能正常起来（已实测）。
+- 运行中的 GUI 实例会占住 9090；`gdctl` 的 GUI 启动会自动补 `XDG_RUNTIME_DIR`、`WAYLAND_DISPLAY`（从 `/run/user/<uid>/wayland-*` 发现）、`DBUS_SESSION_BUS_ADDRESS`、必要时 `DISPLAY=:0`。在缺少这些显示环境变量的 shell 中，窗口也能正常启动（已在 Arch/KDE Wayland 实测）。
 - 截图尺寸跟随窗口物理像素/缩放（480 逻辑视口在 HiDPI 下得到 720×720）。改 `project.godot` 的 stretch 设置可让画面铺满窗口。
 - 需要窗口的只有默认的 `run`（GUI 模式）；`run --headless` 提供无窗口托管实例，`cmd`/`eval` 可用但 `screenshot` 返回 `HEADLESS_NO_SCREENSHOT`；`check`/`op`/`headless` 不需要显示。`DisplayServer.get_name()` 在托管 headless 实例中返回 `headless`（已实测）。
 - `eval` 的代码被包进临时 GDScript 的函数里，所以顶层要用 `return`；`--debug` 启动时（`-d`）桥会禁用 eval，这是上游的 debugger 保护。
 - 项目路径比较前会做 realpath 规范化；Godot 上报的 `project_abs` 带尾斜杠，已兼容。
-- 在 DSH 的受限制 shell 沙箱里由 shell 直接起 Godot 可能因 `user://` 写入被拒而崩溃（上游 issue）；本 CLI 自己用 Node spawn 起 Godot，当前会话是 danger-full-access。若换到沙箱 profile，请给 Godot/本 CLI 足够的写权限。
+- 在受限的文件沙箱里由 shell 直接起 Godot 可能因 `user://` 写入被拒而崩溃（上游 issue）；本 CLI 自己用 Node spawn 起 Godot，请确保它有权限写 `user://`。
 
 ## 开发与测试
 
 ```bash
-cd /home/wrz/dsh/godot-ctl
+cd /path/to/godot-ctl
 node --check src/*.mjs
 node tests/smoke.mjs       # 需要本机有 Godot；会开一次 GUI 窗口后自动关闭
 ```
@@ -189,5 +207,5 @@ node tests/smoke.mjs       # 需要本机有 Godot；会开一次 GUI 窗口后�
 
 - 上游：[Smalldy/godot-bridge](https://github.com/Smalldy/godot-bridge)（MIT，commit `5d89711`，v0.3.0）。
 - Godot 侧三个 GDScript（`godot/mcp_interaction_server.gd`、`godot_operations.gd`、`validate_script.gd`）原样取自上游，而上游注明它们取自 [tugcantopaloglu/godot-mcp](https://github.com/tugcantopaloglu/godot-mcp)（MIT）。
-- 上游 `LICENSE` 原样保留；新的 CLI、测试、文档为 MIT。详见 [NOTICE.md](NOTICE.md)。
+- 上游 `LICENSE` 原样保留；新的 CLI、测试、文档为 MIT。详见 [NOTICE.md](NOTICE.md) 与 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 - 本项目与上游作者、Godot 项目无关联，未获其背书。

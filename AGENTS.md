@@ -2,6 +2,7 @@
 
 ## 项目定位（用户明确要求）
 
+- 公开仓库：<https://github.com/wrz1911/godot-ctl>。
 - **正式需求见 [REQUIREMENTS.md](REQUIREMENTS.md)。** 主要使用者、设计者和维护者都是 Agent 本身；不把人类 CLI 易用性作为优化目标。功能由 Agent 在真实使用中自行发现、设计、实现、验证和迭代。
 - `gdctl` 的目的只是让 agent 在 **当前 Linux 环境** 下更方便地操控 Godot 引擎，不是改 Godot、不是把引擎/游戏变成平台限定。
 - **不修改 Godot 引擎源码、不加引擎补丁**；写进目标项目的只有标准的 `autoload/mcp_interaction_server.gd` 和 `project.godot` 的 `[autoload]` 一行，项目仍可在其他平台正常打开。
@@ -12,7 +13,7 @@
 
 - Node v26.15.0；`/usr/bin/godot` = Godot 4.8.stable.arch_linux.6b1d9928d。
 - `node tests/smoke.mjs`：8/8 steps 通过（含一次 GUI 启动 + 一次无窗口托管实例）。
-- DSH 后端环境里没有 `WAYLAND_DISPLAY`/`DISPLAY`/`XDG_RUNTIME_DIR`；`/run/user/1000` 下有 `wayland-1` 和 `bus`。`src/godot.mjs:buildEnv()` 自动补齐后 GUI 正常启动。
+- 在缺少 `WAYLAND_DISPLAY`/`DISPLAY`/`XDG_RUNTIME_DIR` 的 shell 中（本机 agent 后端），`/run/user/<uid>` 下有 `wayland-*` 和 `bus`；`src/godot.mjs:buildEnv()` 自动补齐后 GUI 正常启动。
 - 上游 TCP 协议：一行 JSON `{"command":..., "params":..., "id":1}` → 一行 JSON 响应。源码事实，已实测。
 - `get_instance_info` 返回 `{success,pid,port,token,project_abs,engine}`；`project_abs` 带尾斜杠，比较用 realpath。
 - `_token` 在上游 GDScript 中只用于实例归属识别，不是逐命令鉴权；服务只绑 127.0.0.1。
@@ -26,7 +27,7 @@
 - GUI 启动成功 ≈ 1.3 s（fixture 很小）；`stop` 用 `eval get_tree().quit()` 优雅退出 + POSIX 进程组兜底。
 - 并行项目：9090 被占时自动用 9091；外部实例（手动 `godot --path` 模拟编辑器 F5）会被接管为 `managed:false/external:true`，`stop` 拒绝杀它。
 - `run --headless`（v0.2.0 新增）：托管无窗口实例，`DisplayServer.get_name()` 返回 `headless`，`cmd`/`eval` 正常；`screenshot` 由 CLI 预检返回 `HEADLESS_NO_SCREENSHOT`。已有同项目实例会被接管，`--headless` 只是启动期望；非 headless 接管时 run 输出带 note。截图在 headless 下无法出图，这不是 bug。
-- stop 可靠性（2026-12-16 修复）：曾出现“端口已关但 GUI 进程仍存活，stop 误判已退出”的 bug（smoke 测试后残留 pid 95110）。现在 stop 以 `/proc/<pid>/stat` 非 Z 判断存活、等待 PID 消失；桥不可达时用 `/proc/<pid>/environ` 的 GODOT_BRIDGE_TOKEN 校验归属，成功才允许终止。smoke 在 stop 后直接断言进程已消失。
+- stop 可靠性（2026-12-16 修复）：曾出现“端口已关但 GUI 进程仍存活，stop 误判已退出”的 bug（smoke 测试中发现残留进程）。现在 stop 以 `/proc/<pid>/stat` 非 Z 判断存活、等待 PID 消失；桥不可达时用 `/proc/<pid>/environ` 的 GODOT_BRIDGE_TOKEN 校验归属，成功才允许终止。smoke 在 stop 后直接断言进程已消失。
 
 ## 代码结构
 

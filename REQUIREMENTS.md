@@ -1,7 +1,7 @@
 # gdctl 项目需求
 
 状态：生效中（2026-12-16）  
-适用于：`/home/wrz/dsh/godot-ctl`（命令 `gdctl`）
+适用于：godot-ctl 仓库（命令 `gdctl`）
 
 ## 1. 核心目标
 

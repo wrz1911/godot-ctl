@@ -41,7 +41,7 @@
 | 任务中心（任务卡、worktree、文件锁、worker/reviewer/tester、`.agents/` 状态、HTTP 动作 API） | **舍弃** | 依赖 DSH Agent Teams 与浏览器 UI，属于另一层的编排；本 CLI 只提供手脚和感官 |
 | DSH 0.2 兼容/fallback 解析、legacy `godotPath` 迁移 | **舍弃** | 只在 DSH 插件加载环境有意义 |
 | Windows 分支（`pwsh`/`taskkill`/`cmd.exe`/`process.platform` 兼容） | **舍弃** | 本 CLI 只服务本机 Linux/KDE Wayland；Godot 项目本身仍是标准、可移植的 |
-| sandbox-crash 诊断（检测 DSH 文件沙箱导致的 signal 11） | **暂缓** | 当前会话 danger-full-access，不会触发；若以后在受限 shell 下使用，再根据日志补诊断提示 |
+| sandbox-crash 诊断（检测 DSH 文件沙箱导致的 signal 11） | **暂缓** | 当前使用场景不会触发；若以后在受限 shell 下使用，再根据日志补诊断提示 |
 | debug-guard（issue #13：`-d` 时 eval 拒绝、debugger trap 检测、栈帧解析） | **部分保留** | GDScript 中“debug 模式禁用 eval”的守卫保留；CLI 支持 `--debug` 透传但还没有上游的自动 trap 检测。当前闭环依赖 `check`+`logs` 定位语法错误，暂不依赖 debug 模式；需要多帧栈时再移植 |
 | 上游测试框架、CI、长 changelog、覆盖率脚本 | **不复制** | 现有 8 步 smoke（真实启动 Godot）覆盖本 CLI 的控制面；上游测试绑定 DSH 服务，无法直接用 |
 | 上游 `plugin/godot/*.gd` | **并入** | 原样保留三个 GDScript（MIT，来自 godot-mcp）；桥协议和 autoload 名不变 |
@@ -53,7 +53,7 @@
 - 所有数据命令 JSON 输出 + 固定错误结构 + 退出码；`--pretty` 可选。
 - 长代码/JSON 参数通过 `--file -`/`--params-file -` 走 stdin。
 - **无窗口托管实例 `run --headless`**：`cmd`/`eval` 保持可用；截图明确拒绝（`HEADLESS_NO_SCREENSHOT`）。
-- DSH 后端缺失显示环境变量时的 Wayland/X11/D-Bus 自动补齐，GUI 窗口能直接起来。
+- 缺少显示环境变量的 shell 中，自动补齐 Wayland/X11/D-Bus 后 GUI 窗口能直接起来。
 - 无头一次性运行使用临时空闲端口，避免与 GUI 抢 9090 并减少 stderr 噪声。
 - 截图写文件而非 base64 进上下文；`status`/`instances` 不输出 token。
 - smoke 测试使用临时项目 + 隔离 `XDG_STATE_HOME`，结束后清理进程和状态。
