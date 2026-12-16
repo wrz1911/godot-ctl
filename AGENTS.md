@@ -19,6 +19,7 @@
 - `eval` 参数名是 `{"code": "..."}`，代码包进函数，需要 `return`。
 - `screenshot` 返回 `{success,data(base64),width,height}`。
 - `godot_operations.gd` 的 `read_scene` 参数是 `{"scene_path":"res://main.tscn"}`（不是 `path`）。JSON 输出有 `*_JSON_START/END` 块，例如 `SCENE_JSON_START`。
+- 协议速查在 `docs/BRIDGE-PROTOCOL.md`：`mcp_interaction_server.gd` 的 dispatch 实际注册了 **108 个命令**（之前只扫到前 80 个是不完整的）；常用命令与已验证参数见该文档。
 - 上游 `validate_script.gd` 专门避免 `--check-only` 的 autoload 误报；Godot 4.8 对错误脚本仍返回 exit 0，必须解析 stderr 的 `SCRIPT ERROR:` + 位置。
 - 无头一次性 Godot 也会加载 autoload 并尝试监听端口；现在 CLI 用临时空闲端口 + `GODOT_BRIDGE_TOKEN=gdctl-headless`，避免抢 9090 和噪声。
 - HiDPI：480 逻辑视口测到 720×720 的截图；这是 Godot/窗口缩放，不是 bug。

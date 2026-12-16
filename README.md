@@ -5,6 +5,8 @@
 > 需求定义见 [REQUIREMENTS.md](REQUIREMENTS.md)：这个工具的主要使用者、设计者和维护者都是 Agent 本身；不追求人类 CLI 易用性，功能按实际需要由 Agent 自行发现、实现和迭代。
 >
 > 上游能力的合并/舍弃/替代记录见 [docs/UPSTREAM-COMPARISON.md](docs/UPSTREAM-COMPARISON.md)。
+>
+> 原始桥协议（请求格式、已验证调用、108 个命令名）见 [docs/BRIDGE-PROTOCOL.md](docs/BRIDGE-PROTOCOL.md)。
 
 它是 [Smalldy/godot-bridge](https://github.com/Smalldy/godot-bridge) 的 fork（MIT），但去掉了 DSH 插件、浏览器界面、系统提示注入、任务中心和 Windows 适配，重新写成了非交互、JSON 输出、可被 shell 单次调用的独立 CLI。Godot 侧的游戏内 TCP 服务器仍使用上游/`godot-mcp` 的 GDScript（见 [NOTICE.md](NOTICE.md)）。
 
