@@ -1,0 +1,5 @@
+node_modules/
+.godot/
+*.log
+tests/.tmp/
+__pycache__/
