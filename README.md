@@ -14,6 +14,31 @@
 
 它是 [Smalldy/godot-bridge](https://github.com/Smalldy/godot-bridge) 的 fork（MIT），但去掉了 DSH 插件、浏览器界面、系统提示注入、任务中心和 Windows 适配，重新写成了非交互、JSON 输出、可被 shell 单次调用的独立 CLI。Godot 侧的游戏内 TCP 服务器仍使用上游/`godot-mcp` 的 GDScript（见 [NOTICE.md](NOTICE.md)）。
 
+## Agent 快速上手
+
+没有构建步骤、没有 npm 依赖，也不需要安装 DSH 插件；拿到源码就能用。需要本机有 Node.js ≥ 20 和 Godot 4（当前只在 Arch Linux 实测）。
+
+1. 拉取并进入仓库：
+   ```bash
+   git clone https://github.com/wrz1911/godot-ctl.git
+   cd godot-ctl
+   ```
+2. 确认环境：`node --version`、`godot --version`。若 `godot` 不在 PATH，后续命令加 `--godot <path>` 或设置 `GDCTL_GODOT`。
+3. 自发现：`node bin/gdctl.mjs --help`、`node bin/gdctl.mjs commands`。想直接敲 `gdctl` 就加软链接：
+   ```bash
+   ln -sfn "$(pwd)/bin/gdctl.mjs" ~/.local/bin/gdctl
+   ```
+4. 控制任意 Godot 项目（`run` 会自动给目标项目安装/更新桥接 autoload，并登记到 `project.godot`）：
+   ```bash
+   gdctl run --project /path/to/game --pretty
+   gdctl cmd get_scene_tree --project /path/to/game
+   gdctl eval --project /path/to/game --code 'return get_tree().current_scene.name'
+   gdctl screenshot --project /path/to/game --out /tmp/shot.png
+   gdctl stop --project /path/to/game
+   ```
+   纯无头/无窗口：`gdctl run --headless --project /path/to/game`。没有软链接时把 `gdctl` 换成 `node bin/gdctl.mjs`。
+5. 要改代码或新增命令，先读 [AGENTS.md](AGENTS.md)、[REQUIREMENTS.md](REQUIREMENTS.md)、[docs/UPSTREAM-COMPARISON.md](docs/UPSTREAM-COMPARISON.md)；改完跑 `node tests/smoke.mjs`。
+
 ## 目标
 
 - 让 Agent 在 Linux 上把 Godot 4 的重复、繁琐控制流程变成**一次调用接口**：启动/接管、命令、eval、截图、headless、脚本检查、停止。
