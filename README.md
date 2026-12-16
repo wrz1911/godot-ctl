@@ -2,6 +2,8 @@
 
 `gdctl` 是一个**给 agent / 脚本用的 Linux 命令行工具**，用来启动、探测并实时操控一个运行中的 Godot 4 项目：发命令、执行 GDScript、截图、做 headless 场景/脚本操作、看日志、安全地停止进程。
 
+> 需求定义见 [REQUIREMENTS.md](REQUIREMENTS.md)：这个工具的主要使用者、设计者和维护者都是 Agent 本身；不追求人类 CLI 易用性，功能按实际需要由 Agent 自行发现、实现和迭代。
+
 它是 [Smalldy/godot-bridge](https://github.com/Smalldy/godot-bridge) 的 fork（MIT），但去掉了 DSH 插件、浏览器界面、系统提示注入、任务中心和 Windows 适配，重新写成了非交互、JSON 输出、可被 shell 单次调用的独立 CLI。Godot 侧的游戏内 TCP 服务器仍使用上游/`godot-mcp` 的 GDScript（见 [NOTICE.md](NOTICE.md)）。
 
 ## 边界

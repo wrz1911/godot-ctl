@@ -2,6 +2,7 @@
 
 ## 项目定位（用户明确要求）
 
+- **正式需求见 [REQUIREMENTS.md](REQUIREMENTS.md)。** 主要使用者、设计者和维护者都是 Agent 本身；不把人类 CLI 易用性作为优化目标。功能由 Agent 在真实使用中自行发现、设计、实现、验证和迭代。
 - `gdctl` 的目的只是让 agent 在 **当前 Linux 环境** 下更方便地操控 Godot 引擎，不是改 Godot、不是把引擎/游戏变成平台限定。
 - **不修改 Godot 引擎源码、不加引擎补丁**；写进目标项目的只有标准的 `autoload/mcp_interaction_server.gd` 和 `project.godot` 的 `[autoload]` 一行，项目仍可在其他平台正常打开。
 - CLI 自身按本机环境优化：Linux / KDE Wayland、`~/.local/bin`、POSIX 进程组、Node 26、`/usr/bin/godot` 4.8。不要重新加入 Windows 兼容层、DSH 插件、任务中心、Web UI、系统提示词注入、版本更新提示。
